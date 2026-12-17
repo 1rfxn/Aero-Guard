@@ -1,0 +1,222 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Transform: AWS::Serverless-2016-10-31
+Description: >
+  AeroGuard Winter - 100% Serverless, Free-Tier Friendly Winter Health & Air Quality Companion.
+  Zero NAT Gateways, EC2, RDS, or ALBs. Uses HTTP API, Lambda (Node.js 22 arm64), DynamoDB, EventBridge, and SNS.
+
+Parameters:
+  StageName:
+    Type: String
+    Default: prod
+  EnableBedrock:
+    Type: String
+    Default: 'false'
+    AllowedValues: ['true', 'false']
+  BedrockModelId:
+    Type: String
+    Default: anthropic.claude-3-haiku-20240307-v1:0
+
+Globals:
+  Function:
+    Runtime: nodejs22.x
+    Architectures:
+      - arm64
+    MemorySize: 256
+    Timeout: 15
+    Environment:
+      Variables:
+        STORAGE_MODE: aws
+        SNS_MODE: aws
+        DYNAMODB_TABLE: !Ref AeroGuardTable
+        SNS_TOPIC_ARN: !Ref AeroGuardAlertsTopic
+        ENABLE_BEDROCK: !Ref EnableBedrock
+        BEDROCK_MODEL_ID: !Ref BedrockModelId
+        FRESH_THRESHOLD_MINUTES: '30'
+        AGING_THRESHOLD_MINUTES: '90'
+
+Resources:
+  # 1. Single-Table DynamoDB (On-Demand / Pay-Per-Request = $0 when idle, Free Tier eligible)
+  AeroGuardTable:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      TableName: !Sub aeroguard-winter-${StageName}
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - AttributeName: PK
+          AttributeType: S
+        - AttributeName: SK
+          AttributeType: S
+        - AttributeName: GSI1PK
+          AttributeType: S
+        - AttributeName: GSI1SK
+          AttributeType: S
+      KeySchema:
+        - AttributeName: PK
+          KeyType: HASH
+        - AttributeName: SK
+          KeyType: RANGE
+      GlobalSecondaryIndexes:
+        - IndexName: GSI1
+          KeySchema:
+            - AttributeName: GSI1PK
+              KeyType: HASH
+            - AttributeName: GSI1SK
+              KeyType: RANGE
+          Projection:
+            ProjectionType: ALL
+      TimeToLiveSpecification:
+        AttributeName: expiresAt
+        Enabled: true
+
+  # 2. Amazon SNS Topic for Proactive Email / SMS Alerts
+  AeroGuardAlertsTopic:
+    Type: AWS::SNS::Topic
+    Properties:
+      TopicName: !Sub aeroguard-alerts-${StageName}
+      DisplayName: AeroGuard Winter Alerts
+
+  # 3. Amazon API Gateway HTTP API (v2 - significantly cheaper than REST API)
+  AeroGuardHttpApi:
+    Type: AWS::Serverless::HttpApi
+    Properties:
+      StageName: $default
+      CorsConfiguration:
+        AllowOrigins:
+          - '*'
+        AllowMethods:
+          - GET
+          - POST
+          - DELETE
+          - OPTIONS
+        AllowHeaders:
+          - Content-Type
+          - Authorization
+
+  # 4. Lambda: Dashboard, Telemetry & Staleness Guard
+  GetDashboardFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      FunctionName: !Sub aeroguard-get-dashboard-${StageName}
+      CodeUri: ../backend/dist/lambdas/getDashboard
+      Handler: index.handler
+      Policies:
+        - DynamoDBCrudPolicy:
+            TableName: !Ref AeroGuardTable
+        - Statement:
+            - Effect: Allow
+              Action:
+                - bedrock:InvokeModel
+              Resource: '*'
+      Events:
+        GetDashboard:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref AeroGuardHttpApi
+            Path: /api/dashboard
+            Method: GET
+        GetHealth:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref AeroGuardHttpApi
+            Path: /api/health
+            Method: GET
+        GetMeta:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref AeroGuardHttpApi
+            Path: /api/meta
+            Method: GET
+
+  # 5. Lambda: Alert Subscriptions & Dispatch History
+  SubscriptionsFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      FunctionName: !Sub aeroguard-subscriptions-${StageName}
+      CodeUri: ../backend/dist/lambdas/subscriptions
+      Handler: index.handler
+      Policies:
+        - DynamoDBCrudPolicy:
+            TableName: !Ref AeroGuardTable
+        - Statement:
+            - Effect: Allow
+              Action:
+                - sns:Subscribe
+              Resource: !Ref AeroGuardAlertsTopic
+      Events:
+        CreateSubscription:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref AeroGuardHttpApi
+            Path: /api/alerts/subscribe
+            Method: POST
+        ListSubscriptions:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref AeroGuardHttpApi
+            Path: /api/alerts/subscriptions
+            Method: GET
+        DeleteSubscription:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref AeroGuardHttpApi
+            Path: /api/alerts/subscriptions/{id}
+            Method: DELETE
+        ListAlertHistory:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref AeroGuardHttpApi
+            Path: /api/alerts/history
+            Method: GET
+
+  # 6. Lambda: Hackathon Demo "Simulate Smog Spike" End-to-End Endpoint
+  SimulateSpikeFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      FunctionName: !Sub aeroguard-simulate-spike-${StageName}
+      CodeUri: ../backend/dist/lambdas/simulateSpike
+      Handler: index.handler
+      Policies:
+        - DynamoDBCrudPolicy:
+            TableName: !Ref AeroGuardTable
+        - SNSPublishMessagePolicy:
+            TopicName: !GetAtt AeroGuardAlertsTopic.TopicName
+      Events:
+        SimulateSpike:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref AeroGuardHttpApi
+            Path: /api/simulate-spike
+            Method: POST
+
+  # 7. Lambda: EventBridge Scheduled Monitor (Every 30 Minutes)
+  ScheduledMonitorFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      FunctionName: !Sub aeroguard-scheduled-monitor-${StageName}
+      CodeUri: ../backend/dist/lambdas/scheduledMonitor
+      Handler: index.handler
+      Timeout: 30
+      Policies:
+        - DynamoDBCrudPolicy:
+            TableName: !Ref AeroGuardTable
+        - SNSPublishMessagePolicy:
+            TopicName: !GetAtt AeroGuardAlertsTopic.TopicName
+      Events:
+        ThirtyMinutePoll:
+          Type: Schedule
+          Properties:
+            Name: !Sub aeroguard-30m-poll-${StageName}
+            Description: Poll Open-Meteo AQI & weather every 30 minutes and dispatch SNS alerts
+            Schedule: rate(30 minutes)
+            Enabled: true
+
+Outputs:
+  ApiEndpointUrl:
+    Description: HTTP API Gateway base URL (set as NEXT_PUBLIC_API_BASE_URL in frontend)
+    Value: !Sub https://${AeroGuardHttpApi}.execute-api.${AWS::Region}.amazonaws.com
+  DynamoDbTableName:
+    Description: Single-table DynamoDB name
+    Value: !Ref AeroGuardTable
+  SnsTopicArn:
+    Description: SNS Topic ARN for AeroGuard Winter alerts
+    Value: !Ref AeroGuardAlertsTopic

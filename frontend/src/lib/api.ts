@@ -1,0 +1,139 @@
+import {
+  AlertLogEntry,
+  AlertSubscription,
+  CityConfig,
+  DashboardResponse,
+  GeocodingResult,
+  ProfileThresholds,
+  SimulateSpikeResponse,
+  VulnerabilityProfileId,
+} from '@/types/aeroguard';
+
+const API_BASE = (
+  process.env.NEXT_PUBLIC_API_BASE_URL ?? 'http://localhost:4000'
+).replace(/\/$/, '');
+
+async function requestJson<T>(path: string, init?: RequestInit): Promise<T> {
+  const res = await fetch(`${API_BASE}${path}`, {
+    ...init,
+    headers: {
+      'Content-Type': 'application/json',
+      ...(init?.headers ?? {}),
+    },
+    cache: 'no-store',
+  });
+
+  const data = (await res.json()) as T & { error?: string };
+  if (!res.ok) {
+    throw new Error(data.error ?? `Request failed (${res.status})`);
+  }
+  return data;
+}
+
+export function fetchMeta(): Promise<{
+  status: string;
+  storageMode: string;
+  cities: CityConfig[];
+  profiles: ProfileThresholds[];
+}> {
+  return requestJson('/api/meta');
+}
+
+export async function searchCities(
+  query: string,
+  signal?: AbortSignal
+): Promise<GeocodingResult[]> {
+  const trimmed = query.trim();
+  if (trimmed.length < 2) return [];
+
+  const url = new URL('https://geocoding-api.open-meteo.com/v1/search');
+  url.searchParams.set('name', trimmed);
+  url.searchParams.set('count', '5');
+  url.searchParams.set('language', 'en');
+  url.searchParams.set('format', 'json');
+
+  const res = await fetch(url.toString(), { signal });
+  if (!res.ok) {
+    throw new Error(`City search failed (${res.status})`);
+  }
+
+  const data = (await res.json()) as { results?: GeocodingResult[] };
+  return data.results ?? [];
+}
+
+export function fetchDashboard(
+  city: CityConfig,
+  profile: VulnerabilityProfileId,
+  simulateStale = false
+): Promise<DashboardResponse> {
+  const params = new URLSearchParams({
+    city: city.id,
+    cityName: city.name,
+    region: city.region,
+    pinCode: city.pinCode,
+    lat: String(city.latitude),
+    lon: String(city.longitude),
+    tz: city.timezone,
+    profile,
+  });
+  if (simulateStale) {
+    params.set('simulate', 'stale');
+  }
+  return requestJson(`/api/dashboard?${params.toString()}`);
+}
+
+export function fetchAlertsOverview(city?: string): Promise<{
+  subscriptions: AlertSubscription[];
+  logs: AlertLogEntry[];
+}> {
+  const q = city ? `?city=${encodeURIComponent(city)}` : '';
+  return requestJson(`/api/alerts/subscriptions${q}`);
+}
+
+export function createSubscription(payload: {
+  cityId: string;
+  cityName: string;
+  region?: string;
+  latitude: number;
+  longitude: number;
+  timezone?: string;
+  profile: VulnerabilityProfileId;
+  pm25Threshold: number;
+  coldWaveTempC: number;
+  channel: 'email' | 'sms';
+  target: string;
+}): Promise<{
+  subscription: AlertSubscription;
+  snsRegistration: { mode: string; status: string };
+}> {
+  return requestJson('/api/alerts/subscribe', {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  });
+}
+
+export function deleteSubscription(subscriptionId: string): Promise<{
+  deleted: boolean;
+  subscriptionId: string;
+}> {
+  return requestJson(`/api/alerts/subscriptions/${encodeURIComponent(subscriptionId)}`, {
+    method: 'DELETE',
+  });
+}
+
+export function triggerSimulateSpike(payload: {
+  cityId: string;
+  cityName: string;
+  region?: string;
+  latitude: number;
+  longitude: number;
+  timezone?: string;
+  profile: VulnerabilityProfileId;
+  pm25?: number;
+  temperatureC?: number;
+}): Promise<SimulateSpikeResponse> {
+  return requestJson('/api/simulate-spike', {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  });
+}

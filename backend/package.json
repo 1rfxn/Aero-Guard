@@ -1,0 +1,27 @@
+{
+  "name": "aeroguard-winter-backend",
+  "version": "1.0.0",
+  "description": "AWS Lambda handlers and local dev server for AeroGuard Winter",
+  "main": "dist/handlers/getDashboard.js",
+  "scripts": {
+    "build": "tsc && node scripts/bundle-lambdas.mjs",
+    "typecheck": "tsc --noEmit",
+    "dev": "tsx watch src/localServer.ts",
+    "start": "node dist/localServer.js",
+    "test": "node --test dist/tests/*.test.js",
+    "test:dev": "tsx --test src/tests/*.test.ts"
+  },
+  "dependencies": {
+    "@aws-sdk/client-bedrock-runtime": "^3.700.0",
+    "@aws-sdk/client-dynamodb": "^3.700.0",
+    "@aws-sdk/client-sns": "^3.700.0",
+    "@aws-sdk/lib-dynamodb": "^3.700.0"
+  },
+  "devDependencies": {
+    "@types/aws-lambda": "^8.10.145",
+    "@types/node": "^22.10.0",
+    "esbuild": "^0.24.2",
+    "tsx": "^4.19.2",
+    "typescript": "^5.7.2"
+  }
+}
