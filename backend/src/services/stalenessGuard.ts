@@ -37,21 +37,22 @@ export function classifyConfidence(
   freshMaxMinutes = 30,
   agingMaxMinutes = 90
 ): { confidence: ConfidenceLevel; badgeLabel: string } {
-  if (ageMinutes <= freshMaxMinutes) {
+  if (ageMinutes < freshMaxMinutes) {
     return {
       confidence: 'FRESH',
-      badgeLabel: `Fresh (< ${freshMaxMinutes}m)`,
+      badgeLabel: `Live · Updated ${ageMinutes}m ago`,
     };
   }
   if (ageMinutes <= agingMaxMinutes) {
     return {
       confidence: 'AGING',
-      badgeLabel: `Aging (${freshMaxMinutes}–${agingMaxMinutes}m)`,
+      badgeLabel: `Aging · Updated ${ageMinutes}m ago`,
     };
   }
+  const hours = Math.max(1, Math.round(ageMinutes / 60));
   return {
     confidence: 'STALE_FALLBACK',
-    badgeLabel: 'Stale / Fallback',
+    badgeLabel: `Stale / Cached · Last updated ${hours}h ago`,
   };
 }
 

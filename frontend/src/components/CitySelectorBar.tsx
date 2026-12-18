@@ -1,35 +1,25 @@
 'use client';
 
 import { useEffect, useRef, useState } from 'react';
-import {
-  Crosshair,
-  Globe,
-  Loader2,
-  MapPin,
-  Search,
-  X,
-} from 'lucide-react';
+import { Crosshair, Loader2, Search, X } from 'lucide-react';
 import { searchCities } from '@/lib/api';
 import { CityConfig, GeocodingResult } from '@/types/aeroguard';
 
-interface CitySelectorBarProps {
-  presets: CityConfig[];
-  selectedCity: CityConfig;
+interface CitySearchControlProps {
   onSelectCity: (city: CityConfig) => void;
+  onGeoError?: (message: string | null) => void;
 }
 
-export function CitySelectorBar({
-  presets,
-  selectedCity,
+export function CitySearchControl({
   onSelectCity,
-}: CitySelectorBarProps) {
+  onGeoError,
+}: CitySearchControlProps) {
   const [query, setQuery] = useState('');
   const [results, setResults] = useState<GeocodingResult[]>([]);
   const [searching, setSearching] = useState(false);
   const [dropdownOpen, setDropdownOpen] = useState(false);
   const [searchError, setSearchError] = useState<string | null>(null);
   const [locating, setLocating] = useState(false);
-  const [geoError, setGeoError] = useState<string | null>(null);
 
   const containerRef = useRef<HTMLDivElement | null>(null);
 
@@ -101,13 +91,13 @@ export function CitySelectorBar({
     setQuery('');
     setResults([]);
     setDropdownOpen(false);
-    setGeoError(null);
+    onGeoError?.(null);
   }
 
   function handleUseMyLocation() {
-    setGeoError(null);
+    onGeoError?.(null);
     if (typeof navigator === 'undefined' || !navigator.geolocation) {
-      setGeoError('Browser geolocation is not supported on this device.');
+      onGeoError?.('Browser geolocation is not supported on this device.');
       return;
     }
 
@@ -116,12 +106,11 @@ export function CitySelectorBar({
       (pos) => {
         const lat = Number(pos.coords.latitude.toFixed(4));
         const lon = Number(pos.coords.longitude.toFixed(4));
-        const tz =
-          Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
+        const tz = Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
 
         onSelectCity({
           id: `gps_${lat.toFixed(3)}_${lon.toFixed(3)}`,
-          name: `My Location (${lat.toFixed(2)}, ${lon.toFixed(2)})`,
+          name: `Current Location (${lat.toFixed(2)}, ${lon.toFixed(2)})`,
           region: 'GPS Coordinates',
           pinCode: 'GPS',
           latitude: lat,
@@ -134,175 +123,113 @@ export function CitySelectorBar({
       (err) => {
         setLocating(false);
         if (err.code === err.PERMISSION_DENIED) {
-          setGeoError('Location permission denied. Allow access or search a city.');
+          onGeoError?.(
+            'Location permission denied. Allow browser access or search a city.'
+          );
         } else if (err.code === err.TIMEOUT) {
-          setGeoError('Location lookup timed out. Try searching your city.');
+          onGeoError?.('Location lookup timed out. Try searching your city.');
         } else {
-          setGeoError('Unable to determine your current coordinates.');
+          onGeoError?.('Unable to determine your current coordinates.');
         }
       },
       { enableHighAccuracy: false, timeout: 8000, maximumAge: 300000 }
     );
   }
 
-  const isPresetActive = presets.some((p) => p.id === selectedCity.id);
-
   return (
-    <section
-      aria-label="City Selector"
-      className="mb-6 rounded-2xl border border-slate-800 bg-slate-900/85 p-4 shadow-md"
-    >
-      <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
-        {/* Search Input + Use My Location */}
-        <div className="flex flex-1 flex-col gap-2.5 sm:flex-row sm:items-center">
-          <div ref={containerRef} className="relative flex-1 max-w-md">
-            <div className="flex items-center gap-2 rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 focus-within:border-sky-500">
-              <Search className="h-4 w-4 shrink-0 text-sky-400" />
-              <input
-                type="text"
-                aria-label="Search any city worldwide"
-                placeholder="Search any city (e.g., Jaipur, London, Tokyo)..."
-                value={query}
-                onFocus={() => {
-                  if (results.length > 0) setDropdownOpen(true);
-                }}
-                onKeyDown={(e) => {
-                  if (e.key === 'Escape') setDropdownOpen(false);
-                }}
-                onChange={(e) => setQuery(e.target.value)}
-                className="w-full bg-transparent text-sm text-slate-100 placeholder:text-slate-500 focus:outline-none"
-              />
-              {searching && (
-                <Loader2 className="h-4 w-4 shrink-0 animate-spin text-sky-400" />
-              )}
-              {query && !searching && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    setQuery('');
-                    setResults([]);
-                    setDropdownOpen(false);
-                  }}
-                  aria-label="Clear city search"
-                  className="text-slate-400 hover:text-slate-200"
-                >
-                  <X className="h-4 w-4" />
-                </button>
-              )}
-            </div>
-
-            {dropdownOpen && (query.trim().length >= 2 || searchError) && (
-              <div
-                role="listbox"
-                className="absolute left-0 right-0 z-30 mt-1.5 overflow-hidden rounded-xl border border-slate-700 bg-slate-950 shadow-2xl"
-              >
-                {searchError ? (
-                  <p className="px-3.5 py-2.5 text-xs text-rose-300">{searchError}</p>
-                ) : results.length === 0 && !searching ? (
-                  <p className="px-3.5 py-2.5 text-xs text-slate-400">
-                    No matching cities found for &ldquo;{query.trim()}&rdquo;.
-                  </p>
-                ) : (
-                  <ul className="divide-y divide-slate-800/80">
-                    {results.map((hit) => {
-                      const sub = [hit.admin1, hit.country].filter(Boolean).join(', ');
-                      return (
-                        <li key={hit.id}>
-                          <button
-                            type="button"
-                            onClick={() => handlePickResult(hit)}
-                            className="flex w-full items-center justify-between gap-3 px-3.5 py-2.5 text-left transition hover:bg-slate-900"
-                          >
-                            <div className="min-w-0">
-                              <p className="truncate text-sm font-medium text-white">
-                                {hit.name}
-                              </p>
-                              <p className="truncate text-xs text-slate-400">
-                                {sub || 'Global Location'}
-                              </p>
-                            </div>
-                            <span className="shrink-0 text-[11px] font-mono text-slate-500">
-                              {hit.latitude.toFixed(2)}, {hit.longitude.toFixed(2)}
-                            </span>
-                          </button>
-                        </li>
-                      );
-                    })}
-                  </ul>
-                )}
-              </div>
-            )}
-          </div>
-
-          <button
-            type="button"
-            onClick={handleUseMyLocation}
-            disabled={locating}
-            className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-sky-500/40 bg-sky-500/10 px-3.5 py-2 text-xs font-semibold text-sky-300 transition hover:bg-sky-500/20 disabled:opacity-50"
-          >
-            {locating ? (
-              <Loader2 className="h-4 w-4 animate-spin" />
-            ) : (
-              <Crosshair className="h-4 w-4" />
-            )}
-            {locating ? 'Locating...' : 'Use My Location'}
-          </button>
-        </div>
-
-        {/* Active Location Indicator */}
-        <div className="flex items-center gap-2 text-xs text-slate-300">
-          {isPresetActive ? (
-            <MapPin className="h-3.5 w-3.5 shrink-0 text-sky-400" />
-          ) : (
-            <Globe className="h-3.5 w-3.5 shrink-0 text-emerald-400" />
+    <div className="flex flex-1 flex-col gap-2 sm:flex-row sm:items-center">
+      <div ref={containerRef} className="relative flex-1 min-w-[220px] sm:max-w-xs lg:max-w-sm">
+        <div className="flex items-center gap-2 rounded-lg border border-[#E2E8F0] bg-[#F8FAFC] px-3 py-1.5 focus-within:border-[#0F4C81] focus-within:bg-white">
+          <Search className="h-4 w-4 shrink-0 text-[#64748B]" />
+          <input
+            type="text"
+            aria-label="Search any city worldwide"
+            placeholder="Search any city (e.g., Jaipur, London)..."
+            value={query}
+            onFocus={() => {
+              if (results.length > 0) setDropdownOpen(true);
+            }}
+            onKeyDown={(e) => {
+              if (e.key === 'Escape') setDropdownOpen(false);
+            }}
+            onChange={(e) => setQuery(e.target.value)}
+            className="w-full bg-transparent text-sm text-[#0F172A] placeholder:text-[#64748B] focus:outline-none"
+          />
+          {searching && (
+            <Loader2 className="h-4 w-4 shrink-0 animate-spin text-[#0F4C81]" />
           )}
-          <span>
-            Active: <strong className="text-white">{selectedCity.name}</strong>
-            {selectedCity.region ? ` · ${selectedCity.region}` : ''}
-            <span className="ml-1.5 font-mono text-[11px] text-slate-400">
-              ({selectedCity.latitude.toFixed(2)}°, {selectedCity.longitude.toFixed(2)}°)
-            </span>
-          </span>
-        </div>
-      </div>
-
-      {geoError && (
-        <p className="mt-2 text-xs text-amber-300">{geoError}</p>
-      )}
-
-      {/* Quick-Select Presets */}
-      <div className="mt-3 flex flex-wrap items-center gap-2 border-t border-slate-800/80 pt-3">
-        <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">
-          Quick Select:
-        </span>
-        {presets.map((city) => {
-          const active = city.id === selectedCity.id;
-          return (
+          {query && !searching && (
             <button
-              key={city.id}
               type="button"
               onClick={() => {
-                setGeoError(null);
-                onSelectCity(city);
+                setQuery('');
+                setResults([]);
+                setDropdownOpen(false);
               }}
-              className={`rounded-full border px-3 py-1 text-xs font-medium transition ${
-                active
-                  ? 'border-sky-400 bg-sky-500/20 text-sky-200'
-                  : 'border-slate-700/80 bg-slate-950/70 text-slate-300 hover:border-slate-600 hover:text-white'
-              }`}
+              aria-label="Clear city search"
+              className="text-[#64748B] hover:text-[#0F172A]"
             >
-              {city.name}
+              <X className="h-4 w-4" />
             </button>
-          );
-        })}
+          )}
+        </div>
 
-        {!isPresetActive && (
-          <span className="inline-flex items-center gap-1 rounded-full border border-emerald-500/50 bg-emerald-500/15 px-3 py-1 text-xs font-medium text-emerald-200">
-            <Globe className="h-3 w-3" />
-            {selectedCity.name}
-          </span>
+        {dropdownOpen && (query.trim().length >= 2 || searchError) && (
+          <div
+            role="listbox"
+            className="absolute left-0 right-0 z-30 mt-1.5 overflow-hidden rounded-lg border border-[#E2E8F0] bg-white shadow-sm"
+          >
+            {searchError ? (
+              <p className="px-3 py-2 text-xs text-[#B91C1C]">{searchError}</p>
+            ) : results.length === 0 && !searching ? (
+              <p className="px-3 py-2 text-xs text-[#64748B]">
+                No matching cities found for &ldquo;{query.trim()}&rdquo;.
+              </p>
+            ) : (
+              <ul className="divide-y divide-[#E2E8F0]">
+                {results.map((hit) => {
+                  const sub = [hit.admin1, hit.country].filter(Boolean).join(', ');
+                  return (
+                    <li key={hit.id}>
+                      <button
+                        type="button"
+                        onClick={() => handlePickResult(hit)}
+                        className="flex w-full items-center justify-between gap-3 px-3 py-2 text-left transition hover:bg-[#F8FAFC]"
+                      >
+                        <div className="min-w-0">
+                          <p className="truncate text-sm font-medium text-[#0F172A]">
+                            {hit.name}
+                          </p>
+                          <p className="truncate text-xs text-[#64748B]">
+                            {sub || 'Global Location'}
+                          </p>
+                        </div>
+                        <span className="shrink-0 font-mono text-[11px] tabular-nums text-[#64748B]">
+                          {hit.latitude.toFixed(2)}, {hit.longitude.toFixed(2)}
+                        </span>
+                      </button>
+                    </li>
+                  );
+                })}
+              </ul>
+            )}
+          </div>
         )}
       </div>
-    </section>
+
+      <button
+        type="button"
+        onClick={handleUseMyLocation}
+        disabled={locating}
+        className="inline-flex items-center justify-center gap-1.5 whitespace-nowrap rounded-lg border border-[#E2E8F0] bg-white px-3 py-1.5 text-xs font-medium text-[#0F172A] transition hover:bg-[#F8FAFC] disabled:opacity-50"
+      >
+        {locating ? (
+          <Loader2 className="h-3.5 w-3.5 animate-spin text-[#0F4C81]" />
+        ) : (
+          <Crosshair className="h-3.5 w-3.5 text-[#0F4C81]" />
+        )}
+        {locating ? 'Locating...' : 'Use My Location'}
+      </button>
+    </div>
   );
 }

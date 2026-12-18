@@ -1,14 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useState } from 'react';
-import {
-  MapPin,
-  RefreshCw,
-  Shield,
-  ShieldAlert,
-  UserCheck,
-  Zap,
-} from 'lucide-react';
+import { RefreshCw, Shield, ShieldAlert, User } from 'lucide-react';
 import {
   fetchAlertsOverview,
   fetchDashboard,
@@ -25,9 +18,8 @@ import {
   VulnerabilityProfileId,
 } from '@/types/aeroguard';
 import { AlertsPanel } from './AlertsPanel';
-import { CitySelectorBar } from './CitySelectorBar';
+import { CitySearchControl } from './CitySelectorBar';
 import { ClearAirChart } from './ClearAirChart';
-import { ConfidenceBadge } from './ConfidenceBadge';
 import { MetricsGrid } from './MetricsGrid';
 import { VerdictBanner } from './VerdictBanner';
 
@@ -128,6 +120,7 @@ export function AeroGuardDashboard() {
   const [selectedProfile, setSelectedProfile] =
     useState<VulnerabilityProfileId>('asthma_respiratory');
   const [simulateStale, setSimulateStale] = useState<boolean>(false);
+  const [geoError, setGeoError] = useState<string | null>(null);
 
   const [dashboard, setDashboard] = useState<DashboardResponse | null>(null);
   const [subscriptions, setSubscriptions] = useState<AlertSubscription[]>([]);
@@ -210,158 +203,211 @@ export function AeroGuardDashboard() {
     }
   }
 
+  const isPresetActive = cities.some((c) => c.id === selectedCity.id);
+
   return (
-    <div className="mx-auto max-w-7xl px-4 py-6 sm:px-6 lg:px-8">
-      {/* Top Bar */}
-      <header className="mb-6 flex flex-col gap-4 rounded-2xl border border-slate-800 bg-slate-900/90 p-5 shadow-lg lg:flex-row lg:items-center lg:justify-between">
-        <div className="flex items-center gap-3.5">
-          <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-sky-500/15 ring-1 ring-sky-400/40">
-            <Shield className="h-6 w-6 text-sky-400" />
-          </div>
-          <div>
-            <div className="flex items-center gap-2">
-              <h1 className="text-xl font-bold tracking-tight text-white">
-                AeroGuard Winter
-              </h1>
-              <span className="rounded-full border border-sky-500/30 bg-sky-500/10 px-2.5 py-0.5 text-[11px] font-medium text-sky-300">
-                AWS Serverless MVP
-              </span>
+    <div className="min-h-screen bg-[#F8FAFC] text-[#0F172A]">
+      {/* Top Navigation Bar */}
+      <header className="border-b border-[#E2E8F0] bg-white">
+        <div className="mx-auto flex max-w-7xl flex-col gap-3 px-4 py-3.5 sm:px-6 lg:flex-row lg:items-center lg:justify-between lg:px-8">
+          {/* Left: Clean Brand Wordmark */}
+          <div className="flex items-center gap-2.5 shrink-0">
+            <div className="flex h-8 w-8 items-center justify-center rounded-lg border border-[#E2E8F0] bg-[#F8FAFC]">
+              <Shield className="h-4 w-4 text-[#0F4C81]" />
             </div>
-            <p className="text-xs text-slate-400">
-              Reliability-first winter air quality, fog & cold-wave companion
-            </p>
-          </div>
-        </div>
-
-        {/* Controls */}
-        <div className="flex flex-wrap items-center gap-2.5">
-          <div className="inline-flex items-center gap-2 rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-slate-200">
-            <MapPin className="h-4 w-4 text-sky-400" />
-            <span className="font-medium text-white">{selectedCity.name}</span>
+            <div>
+              <h1 className="text-base font-semibold tracking-tight text-[#0F172A] leading-tight">
+                AeroGuard
+              </h1>
+              <p className="text-xs text-[#64748B]">
+                Winter Air &amp; Health Monitor
+              </p>
+            </div>
           </div>
 
-          <label className="flex items-center gap-2 rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-slate-200">
-            <UserCheck className="h-4 w-4 text-sky-400" />
-            <select
-              aria-label="Select Vulnerability Profile"
-              value={selectedProfile}
-              onChange={(e) =>
-                setSelectedProfile(e.target.value as VulnerabilityProfileId)
-              }
-              className="bg-transparent text-sm font-medium text-white focus:outline-none"
-            >
-              {profiles.map((p) => (
-                <option key={p.id} value={p.id} className="bg-slate-950">
-                  {p.label}
-                </option>
-              ))}
-            </select>
-          </label>
+          {/* Center/Right: City Search + Use My Location + Profile Selector */}
+          <div className="flex flex-1 flex-col gap-2.5 sm:flex-row sm:items-center lg:justify-end">
+            <CitySearchControl
+              onSelectCity={(city) => setSelectedCity(city)}
+              onGeoError={setGeoError}
+            />
 
-          <button
-            type="button"
-            onClick={() => setSimulateStale((prev) => !prev)}
-            className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-2 text-xs font-semibold transition ${
-              simulateStale
-                ? 'border-amber-500/60 bg-amber-500/15 text-amber-300'
-                : 'border-slate-700 bg-slate-950 text-slate-300 hover:border-slate-600'
-            }`}
-            title="Toggle Staleness Guard fallback demo"
-          >
-            <ShieldAlert className="h-4 w-4" />
-            {simulateStale ? 'Stale Demo: ON' : 'Test Stale Guard'}
-          </button>
-
-          <button
-            type="button"
-            onClick={() =>
-              loadDashboard(selectedCity, selectedProfile, simulateStale)
-            }
-            disabled={loading}
-            className="inline-flex items-center gap-1.5 rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-xs font-semibold text-slate-200 transition hover:border-slate-600 disabled:opacity-50"
-          >
-            <RefreshCw className={`h-4 w-4 ${loading ? 'animate-spin' : ''}`} />
-            Refresh
-          </button>
-
-          <button
-            type="button"
-            onClick={handleSimulateSpike}
-            disabled={simulatingSpike}
-            className="inline-flex items-center gap-1.5 rounded-xl bg-rose-500 px-3.5 py-2 text-xs font-bold text-white shadow-sm transition hover:bg-rose-400 disabled:opacity-50"
-          >
-            <Zap className="h-4 w-4" />
-            {simulatingSpike ? 'Simulating...' : 'Simulate Smog Spike'}
-          </button>
+            <label className="inline-flex items-center gap-2 rounded-lg border border-[#E2E8F0] bg-white px-3 py-1.5 text-sm text-[#0F172A] focus-within:border-[#0F4C81]">
+              <User className="h-3.5 w-3.5 shrink-0 text-[#0F4C81]" />
+              <select
+                aria-label="Select Vulnerability Profile"
+                value={selectedProfile}
+                onChange={(e) =>
+                  setSelectedProfile(e.target.value as VulnerabilityProfileId)
+                }
+                className="bg-transparent text-xs font-medium text-[#0F172A] focus:outline-none"
+              >
+                {profiles.map((p) => (
+                  <option key={p.id} value={p.id}>
+                    {p.label}
+                  </option>
+                ))}
+              </select>
+            </label>
+          </div>
         </div>
       </header>
 
-      <CitySelectorBar
-        presets={cities}
-        selectedCity={selectedCity}
-        onSelectCity={setSelectedCity}
-      />
+      {/* Main Content Container */}
+      <div className="mx-auto max-w-7xl px-4 py-5 sm:px-6 lg:px-8">
+        {/* Preset Strip & Utility Controls */}
+        <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
+          <div className="flex flex-wrap items-center gap-1.5">
+            <span className="mr-1 text-xs font-medium text-[#64748B]">
+              Quick Select:
+            </span>
+            {cities.map((city) => {
+              const active = city.id === selectedCity.id;
+              return (
+                <button
+                  key={city.id}
+                  type="button"
+                  onClick={() => {
+                    setGeoError(null);
+                    setSelectedCity(city);
+                  }}
+                  className={`rounded-md border px-2.5 py-1 text-xs font-medium transition ${
+                    active
+                      ? 'border-[#0F4C81] bg-[#0F4C81] text-white'
+                      : 'border-[#E2E8F0] bg-white text-[#475569] hover:border-[#CBD5E1] hover:text-[#0F172A]'
+                  }`}
+                >
+                  {city.name}
+                </button>
+              );
+            })}
+            {!isPresetActive && (
+              <span className="rounded-md border border-[#0F4C81] bg-[#0F4C81] px-2.5 py-1 text-xs font-medium text-white tabular-nums">
+                {selectedCity.name} ({selectedCity.latitude.toFixed(2)}°,{' '}
+                {selectedCity.longitude.toFixed(2)}°)
+              </span>
+            )}
+          </div>
 
-      {error && (
-        <div
-          role="alert"
-          className="mb-6 rounded-xl border border-rose-500/40 bg-rose-950/50 px-4 py-3 text-sm text-rose-200"
-        >
-          <strong>Connection Notice:</strong> {error}. Make sure the backend API is
-          running (`npm run dev` inside `/backend`).
-        </div>
-      )}
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => setSimulateStale((prev) => !prev)}
+              className={`inline-flex items-center gap-1.5 rounded-md border px-2.5 py-1 text-xs font-medium transition ${
+                simulateStale
+                  ? 'border-[#FDE68A] bg-[#FEF3C7] text-[#B45309]'
+                  : 'border-[#E2E8F0] bg-white text-[#475569] hover:text-[#0F172A]'
+              }`}
+              title="Verify fallback behavior when upstream API readings are stale"
+            >
+              <ShieldAlert className="h-3.5 w-3.5" />
+              {simulateStale ? 'Stale Check: Active' : 'Test Stale Guard'}
+            </button>
 
-      {loading && !dashboard ? (
-        <div className="space-y-4">
-          <div className="h-44 animate-pulse rounded-2xl bg-slate-900" />
-          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
-            <div className="h-32 animate-pulse rounded-2xl bg-slate-900" />
-            <div className="h-32 animate-pulse rounded-2xl bg-slate-900" />
-            <div className="h-32 animate-pulse rounded-2xl bg-slate-900" />
-            <div className="h-32 animate-pulse rounded-2xl bg-slate-900" />
+            <button
+              type="button"
+              onClick={() =>
+                loadDashboard(selectedCity, selectedProfile, simulateStale)
+              }
+              disabled={loading}
+              className="inline-flex items-center gap-1.5 rounded-md border border-[#E2E8F0] bg-white px-2.5 py-1 text-xs font-medium text-[#475569] transition hover:text-[#0F172A] disabled:opacity-50"
+            >
+              <RefreshCw className={`h-3.5 w-3.5 ${loading ? 'animate-spin' : ''}`} />
+              Refresh
+            </button>
           </div>
         </div>
-      ) : (
-        dashboard && (
-          <main className="space-y-6">
-            <ConfidenceBadge reliability={dashboard.reliability} />
 
-            <VerdictBanner
-              assessment={dashboard.assessment}
-              cityName={dashboard.city.name}
-            />
+        {geoError && (
+          <div className="mb-4 rounded-lg border border-[#FDE68A] bg-[#FEF3C7] px-3.5 py-2 text-xs text-[#B45309]">
+            {geoError}
+          </div>
+        )}
 
-            <MetricsGrid
-              conditions={dashboard.conditions}
-              profile={dashboard.profile}
-            />
+        {error && (
+          <div
+            role="alert"
+            className="mb-5 rounded-lg border border-[#FECACA] bg-[#FEE2E2] px-4 py-3 text-xs text-[#B91C1C]"
+          >
+            <strong>Connection Notice:</strong> {error}. Ensure the backend API is
+            running.
+          </div>
+        )}
 
-            <ClearAirChart
-              hourly={dashboard.hourly}
-              bestWindow={dashboard.assessment.bestWindow}
-              profile={dashboard.profile}
-            />
+        {loading && !dashboard ? (
+          <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
+            <div className="space-y-4 lg:col-span-8">
+              <div className="h-52 animate-pulse rounded-lg border border-[#E2E8F0] bg-white" />
+              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
+                <div className="h-28 animate-pulse rounded-lg border border-[#E2E8F0] bg-white" />
+                <div className="h-28 animate-pulse rounded-lg border border-[#E2E8F0] bg-white" />
+                <div className="h-28 animate-pulse rounded-lg border border-[#E2E8F0] bg-white" />
+                <div className="h-28 animate-pulse rounded-lg border border-[#E2E8F0] bg-white" />
+              </div>
+              <div className="h-72 animate-pulse rounded-lg border border-[#E2E8F0] bg-white" />
+            </div>
+            <div className="h-[520px] animate-pulse rounded-lg border border-[#E2E8F0] bg-white lg:col-span-4" />
+          </div>
+        ) : (
+          dashboard && (
+            <main className="grid grid-cols-1 items-start gap-6 lg:grid-cols-12">
+              {/* Left Column (~65% width) */}
+              <div className="space-y-5 lg:col-span-8">
+                <VerdictBanner
+                  assessment={dashboard.assessment}
+                  reliability={dashboard.reliability}
+                  readingTimestampIso={dashboard.conditions.readingTimestampIso}
+                  cityName={dashboard.city.name}
+                  region={dashboard.city.region}
+                  refreshing={loading}
+                  onRefresh={() => {
+                    if (simulateStale) {
+                      setSimulateStale(false);
+                    } else {
+                      loadDashboard(selectedCity, selectedProfile, false);
+                    }
+                  }}
+                  lastSpikeTrace={lastSpikeTrace}
+                  onDismissSpikeTrace={() => setLastSpikeTrace(null)}
+                />
 
-            <AlertsPanel
-              cities={cities}
-              profiles={profiles}
-              selectedCity={selectedCity}
-              selectedProfileId={selectedProfile}
-              subscriptions={subscriptions}
-              alertLogs={alertLogs}
-              lastSpikeTrace={lastSpikeTrace}
-              onRefreshAlerts={loadAlerts}
-            />
-          </main>
-        )
-      )}
+                <MetricsGrid
+                  conditions={dashboard.conditions}
+                  profile={dashboard.profile}
+                />
 
-      <footer className="mt-10 border-t border-slate-800/80 pt-5 text-center text-xs text-slate-500">
-        AeroGuard Winter · Built for WeMakeDevs x AWS Winter Hacks · Telemetry by
-        Open-Meteo · Serverless AWS Architecture (Lambda, API Gateway, DynamoDB,
-        EventBridge, SNS)
-      </footer>
+                <ClearAirChart
+                  hourly={dashboard.hourly}
+                  bestWindow={dashboard.assessment.bestWindow}
+                  profile={dashboard.profile}
+                />
+              </div>
+
+              {/* Right Column (~35% width) */}
+              <div className="lg:col-span-4">
+                <AlertsPanel
+                  cities={cities}
+                  profiles={profiles}
+                  selectedCity={selectedCity}
+                  selectedProfileId={selectedProfile}
+                  subscriptions={subscriptions}
+                  alertLogs={alertLogs}
+                  lastSpikeTrace={lastSpikeTrace}
+                  simulatingSpike={simulatingSpike}
+                  onSimulateSpike={handleSimulateSpike}
+                  onRefreshAlerts={loadAlerts}
+                />
+              </div>
+            </main>
+          )
+        )}
+
+        {/* Subtle Footer */}
+        <footer className="mt-8 border-t border-[#E2E8F0] pt-4 text-center text-xs text-[#64748B]">
+          Data source: Open-Meteo / CAMS Global Atmospheric Data · Backend
+          Monitoring: AWS Serverless
+        </footer>
+      </div>
     </div>
   );
 }

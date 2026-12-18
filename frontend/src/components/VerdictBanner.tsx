@@ -1,118 +1,162 @@
 'use client';
 
+import { AlertOctagon, AlertTriangle, Clock, ShieldCheck, X } from 'lucide-react';
 import {
-  AlertOctagon,
-  AlertTriangle,
-  Clock,
-  ShieldCheck,
-  Sparkles,
-} from 'lucide-react';
-import { RiskAssessment } from '@/types/aeroguard';
+  ReliabilityMetadata,
+  RiskAssessment,
+  SimulateSpikeResponse,
+} from '@/types/aeroguard';
+import { ConfidenceBadge } from './ConfidenceBadge';
 
 interface VerdictBannerProps {
   assessment: RiskAssessment;
+  reliability: ReliabilityMetadata;
+  readingTimestampIso: string;
   cityName: string;
+  region: string;
+  refreshing: boolean;
+  onRefresh: () => void;
+  lastSpikeTrace: SimulateSpikeResponse | null;
+  onDismissSpikeTrace?: () => void;
 }
 
-export function VerdictBanner({ assessment, cityName }: VerdictBannerProps) {
-  const theme = {
+export function VerdictBanner({
+  assessment,
+  reliability,
+  readingTimestampIso,
+  cityName,
+  region,
+  refreshing,
+  onRefresh,
+  lastSpikeTrace,
+  onDismissSpikeTrace,
+}: VerdictBannerProps) {
+  const verdictStyle = {
     SAFE: {
-      container:
-        'border-emerald-500/40 bg-gradient-to-br from-emerald-950/70 via-slate-900 to-slate-900',
-      badge: 'bg-emerald-500 text-slate-950',
+      badge: 'bg-[#DCFCE7] text-[#15803D] border-[#BBF7D0]',
       label: 'SAFE',
-      icon: <ShieldCheck className="h-8 w-8 text-emerald-400" />,
-      accentText: 'text-emerald-300',
+      icon: <ShieldCheck className="h-4 w-4 text-[#15803D]" />,
+      accentBorder: 'border-l-[#15803D]',
     },
     CAUTION: {
-      container:
-        'border-amber-500/40 bg-gradient-to-br from-amber-950/60 via-slate-900 to-slate-900',
-      badge: 'bg-amber-400 text-slate-950',
+      badge: 'bg-[#FEF3C7] text-[#B45309] border-[#FDE68A]',
       label: 'CAUTION',
-      icon: <AlertTriangle className="h-8 w-8 text-amber-400" />,
-      accentText: 'text-amber-300',
+      icon: <AlertTriangle className="h-4 w-4 text-[#B45309]" />,
+      accentBorder: 'border-l-[#B45309]',
     },
     AVOID_OUTDOORS: {
-      container:
-        'border-rose-500/50 bg-gradient-to-br from-rose-950/75 via-slate-900 to-slate-900',
-      badge: 'bg-rose-500 text-white',
+      badge: 'bg-[#FEE2E2] text-[#B91C1C] border-[#FECACA]',
       label: 'AVOID OUTDOORS',
-      icon: <AlertOctagon className="h-8 w-8 text-rose-400" />,
-      accentText: 'text-rose-300',
+      icon: <AlertOctagon className="h-4 w-4 text-[#B91C1C]" />,
+      accentBorder: 'border-l-[#B91C1C]',
     },
   }[assessment.verdict];
 
   return (
-    <section
-      aria-label="Action Verdict"
-      className={`rounded-2xl border p-6 shadow-xl ${theme.container}`}
-    >
-      <div className="flex flex-col gap-5 lg:flex-row lg:items-start lg:justify-between">
-        <div className="space-y-3">
-          <div className="flex flex-wrap items-center gap-3">
-            {theme.icon}
+    <div className="space-y-2.5">
+      <section
+        aria-label="Health Advisory"
+        className={`rounded-lg border border-[#E2E8F0] border-l-4 ${verdictStyle.accentBorder} bg-white p-5`}
+      >
+        {/* Card Header: Verdict Badge + 3-State Freshness Badge + Refresh + Location */}
+        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#E2E8F0] pb-3.5">
+          <div className="flex flex-wrap items-center gap-2.5">
             <span
-              className={`rounded-lg px-3.5 py-1 text-sm font-extrabold tracking-wider ${theme.badge}`}
+              className={`inline-flex items-center gap-1.5 rounded-md border px-2.5 py-1 text-xs font-semibold tracking-wide ${verdictStyle.badge}`}
             >
-              {theme.label}
+              {verdictStyle.icon}
+              {verdictStyle.label}
             </span>
-            <span className="text-sm font-medium text-slate-400">
-              {cityName} Winter Safety Verdict
-            </span>
+
+            <ConfidenceBadge
+              reliability={reliability}
+              readingTimestampIso={readingTimestampIso}
+              inlineOnly
+              refreshing={refreshing}
+              onRefresh={onRefresh}
+            />
+
+            {lastSpikeTrace && (
+              <span className="inline-flex items-center gap-1 rounded-md border border-[#FECACA] bg-[#FEE2E2] px-2 py-1 text-[11px] font-semibold tracking-wide text-[#B91C1C]">
+                TEST EVENT · Synthetic Spike
+                {onDismissSpikeTrace && (
+                  <button
+                    type="button"
+                    onClick={onDismissSpikeTrace}
+                    aria-label="Dismiss synthetic demo badge"
+                    className="ml-0.5 rounded hover:bg-white/60"
+                  >
+                    <X className="h-3 w-3" />
+                  </button>
+                )}
+              </span>
+            )}
           </div>
 
-          <h2 className="text-xl font-bold tracking-tight text-white sm:text-2xl">
-            {assessment.headline}
-          </h2>
+          <div className="text-right">
+            <span className="text-sm font-medium text-[#0F172A]">{cityName}</span>
+            {region && (
+              <span className="ml-1.5 text-xs text-[#64748B]">{region}</span>
+            )}
+          </div>
+        </div>
 
-          <p className="max-w-3xl text-base leading-relaxed text-slate-200">
-            {assessment.advice}
-          </p>
-
-          <div className="flex items-start gap-2.5 rounded-xl border border-slate-700/70 bg-slate-950/60 px-4 py-3 text-sm text-slate-300">
-            <Sparkles className="mt-0.5 h-4 w-4 shrink-0 text-sky-400" />
-            <div>
-              <span className="font-semibold text-sky-300">
-                Winter Health Companion (
-                {assessment.aiSource === 'amazon-bedrock'
-                  ? 'Amazon Bedrock'
-                  : 'Rule-Guided Advisor'}
-                ):{' '}
+        {/* Main Advisory Body */}
+        <div className="mt-4 grid grid-cols-1 gap-5 xl:grid-cols-12">
+          <div className="space-y-2.5 xl:col-span-8">
+            <h2 className="text-lg font-semibold tracking-tight text-[#0F172A]">
+              {assessment.headline}
+            </h2>
+            <p className="text-sm leading-relaxed text-[#475569]">
+              {assessment.advice}
+            </p>
+            <p className="text-xs leading-relaxed text-[#475569]">
+              <span className="font-semibold text-[#0F172A]">
+                Guidance ({assessment.aiSource === 'amazon-bedrock' ? 'Bedrock' : 'Clinical Rules'}):{' '}
               </span>
               {assessment.aiAdvisorNote}
+            </p>
+          </div>
+
+          {/* Best Outdoor Window Sub-box */}
+          <div className="rounded-lg border border-[#E2E8F0] bg-[#F8FAFC] p-3.5 xl:col-span-4">
+            <div className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-[#64748B]">
+              <Clock className="h-3.5 w-3.5 text-[#0F4C81]" />
+              Best Outdoor Window (24h)
             </div>
+            <p className="mt-1.5 text-base font-semibold tabular-nums text-[#0F172A]">
+              {assessment.bestWindow.startLocalLabel} –{' '}
+              {assessment.bestWindow.endLocalLabel}
+            </p>
+            <p className="mt-1 text-xs tabular-nums text-[#475569]">
+              Avg PM2.5 <strong className="text-[#0F172A]">{assessment.bestWindow.avgPm25} µg/m³</strong>
+              {' · '}
+              Temp <strong className="text-[#0F172A]">{assessment.bestWindow.avgTempC}°C</strong>
+            </p>
+            <p className="mt-1.5 text-xs leading-relaxed text-[#64748B]">
+              {assessment.bestWindow.summary}
+            </p>
           </div>
         </div>
 
-        <div className="shrink-0 rounded-xl border border-slate-700/80 bg-slate-950/75 p-4 lg:w-80">
-          <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-sky-400">
-            <Clock className="h-4 w-4" />
-            Best Outdoor Window (24h)
-          </div>
-          <p className={`mt-2 text-xl font-bold ${theme.accentText}`}>
-            {assessment.bestWindow.startLocalLabel} –{' '}
-            {assessment.bestWindow.endLocalLabel}
-          </p>
-          <p className="mt-1 text-xs text-slate-300">
-            Avg PM2.5: <strong>{assessment.bestWindow.avgPm25} µg/m³</strong> · Temp:{' '}
-            <strong>{assessment.bestWindow.avgTempC}°C</strong>
-          </p>
-          <p className="mt-2 text-xs leading-relaxed text-slate-400">
-            {assessment.bestWindow.summary}
-          </p>
-        </div>
-      </div>
+        {/* Clinical Factors */}
+        <ul className="mt-4 flex flex-wrap gap-2 border-t border-[#E2E8F0] pt-3">
+          {assessment.reasons.map((reason) => (
+            <li
+              key={reason}
+              className="rounded-md border border-[#E2E8F0] bg-[#F8FAFC] px-2.5 py-1 text-xs text-[#475569]"
+            >
+              {reason}
+            </li>
+          ))}
+        </ul>
+      </section>
 
-      <ul className="mt-4 flex flex-wrap gap-2 border-t border-slate-800/80 pt-4">
-        {assessment.reasons.map((reason) => (
-          <li
-            key={reason}
-            className="rounded-lg border border-slate-800 bg-slate-950/60 px-3 py-1.5 text-xs text-slate-300"
-          >
-            {reason}
-          </li>
-        ))}
-      </ul>
-    </section>
+      {/* Single-line Stale Banner directly below the verdict card (ONLY when Stale/Cached) */}
+      <ConfidenceBadge
+        reliability={reliability}
+        readingTimestampIso={readingTimestampIso}
+      />
+    </div>
   );
 }

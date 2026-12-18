@@ -2,9 +2,9 @@ import type { Metadata } from 'next';
 import './globals.css';
 
 export const metadata: Metadata = {
-  title: 'AeroGuard Winter — Winter Health & Air Quality Companion',
+  title: 'AeroGuard — Winter Air & Health Monitor',
   description:
-    'Reliability-first winter air quality, fog, and cold-wave safety companion powered by AWS Serverless & Open-Meteo.',
+    'Clinical-grade winter air quality, visibility, and cold-wave health guidance powered by Open-Meteo and AWS Serverless.',
 };
 
 export default function RootLayout({
@@ -13,8 +13,8 @@ export default function RootLayout({
   children: React.ReactNode;
 }>) {
   return (
-    <html lang="en" className="dark">
-      <body className="min-h-screen bg-[#060b16] font-sans text-slate-100 antialiased">
+    <html lang="en">
+      <body className="min-h-screen bg-[#F8FAFC] font-sans text-[#0F172A] antialiased">
         {children}
       </body>
     </html>

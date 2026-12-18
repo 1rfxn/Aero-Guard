@@ -1,83 +1,111 @@
 'use client';
 
-import { AlertTriangle, CheckCircle2, Clock, Database, ShieldAlert } from 'lucide-react';
+import { AlertTriangle, RefreshCw } from 'lucide-react';
 import { ReliabilityMetadata } from '@/types/aeroguard';
 
 interface ConfidenceBadgeProps {
   reliability: ReliabilityMetadata;
+  readingTimestampIso?: string;
+  inlineOnly?: boolean;
+  refreshing?: boolean;
+  onRefresh?: () => void;
 }
 
-export function ConfidenceBadge({ reliability }: ConfidenceBadgeProps) {
-  const styles = {
+function formatStaleAgeHours(ageMinutes: number): string {
+  if (ageMinutes < 60) {
+    return '<1h ago';
+  }
+  const hours = Math.round(ageMinutes / 60);
+  return `${hours}h ago`;
+}
+
+function formatVerifiedTimestamp(iso?: string): string {
+  if (!iso) return 'earlier';
+  const parsed = Date.parse(iso);
+  if (Number.isNaN(parsed)) return 'earlier';
+  return new Intl.DateTimeFormat('en-US', {
+    month: 'short',
+    day: 'numeric',
+    hour: 'numeric',
+    minute: '2-digit',
+  }).format(new Date(parsed));
+}
+
+export function ConfidenceBadge({
+  reliability,
+  readingTimestampIso,
+  inlineOnly = false,
+  refreshing = false,
+  onRefresh,
+}: ConfidenceBadgeProps) {
+  const age = Math.max(0, reliability.readingAgeMinutes);
+
+  const badgeConfig = {
     FRESH: {
-      pill: 'bg-emerald-500/15 text-emerald-300 border-emerald-500/40',
-      icon: <CheckCircle2 className="h-4 w-4 text-emerald-400" />,
-      dot: 'bg-emerald-400',
+      label: `Live · Updated ${age}m ago`,
+      pillClass: 'border-[#BBF7D0] bg-[#DCFCE7] text-[#15803D]',
+      dotClass: 'bg-[#15803D]',
     },
     AGING: {
-      pill: 'bg-amber-500/15 text-amber-300 border-amber-500/40',
-      icon: <Clock className="h-4 w-4 text-amber-400" />,
-      dot: 'bg-amber-400',
+      label: `Aging · Updated ${age}m ago`,
+      pillClass: 'border-[#FDE68A] bg-[#FEF3C7] text-[#B45309]',
+      dotClass: 'bg-[#B45309]',
     },
     STALE_FALLBACK: {
-      pill: 'bg-rose-500/15 text-rose-300 border-rose-500/40',
-      icon: <ShieldAlert className="h-4 w-4 text-rose-400" />,
-      dot: 'bg-rose-400',
+      label: `Stale / Cached · Last updated ${formatStaleAgeHours(age)}`,
+      pillClass: 'border-[#FDE68A] bg-[#FEF3C7] text-[#B45309]',
+      dotClass: 'bg-[#B45309]',
     },
   }[reliability.confidence];
 
-  const sourceLabel =
-    reliability.source === 'dynamodb-snapshot'
-      ? 'DynamoDB Fallback Snapshot'
-      : reliability.source === 'simulated-spike'
-        ? 'Simulated Demo Snapshot'
-        : 'Open-Meteo Live Feed';
+  if (inlineOnly) {
+    return (
+      <div className="inline-flex items-center gap-1.5">
+        <span
+          className={`inline-flex items-center gap-1.5 rounded-md border px-2.5 py-1 text-xs font-medium tabular-nums ${badgeConfig.pillClass}`}
+          title={`AQ age: ${reliability.checks.aqAgeMinutes ?? '—'}m · Weather age: ${reliability.checks.weatherAgeMinutes ?? '—'}m · Source: ${reliability.source}`}
+        >
+          <span className={`h-1.5 w-1.5 rounded-full ${badgeConfig.dotClass}`} />
+          {badgeConfig.label}
+        </span>
+
+        {onRefresh && (
+          <button
+            type="button"
+            onClick={onRefresh}
+            disabled={refreshing}
+            aria-label="Refresh Open-Meteo data"
+            title="Re-fetch live Open-Meteo telemetry"
+            className="inline-flex h-7 w-7 items-center justify-center rounded-md border border-[#E2E8F0] bg-white text-[#475569] transition hover:border-[#CBD5E1] hover:text-[#0F172A] disabled:opacity-50"
+          >
+            <RefreshCw className={`h-3.5 w-3.5 ${refreshing ? 'animate-spin' : ''}`} />
+          </button>
+        )}
+      </div>
+    );
+  }
+
+  // Only render the stale banner when state is STALE_FALLBACK (>90m or API fallback)
+  if (reliability.confidence !== 'STALE_FALLBACK') {
+    return null;
+  }
+
+  const timestampLabel = formatVerifiedTimestamp(
+    readingTimestampIso ?? reliability.lastSyncedIso
+  );
 
   return (
-    <div className="space-y-3">
-      <div className="flex flex-wrap items-center gap-2.5">
-        <span
-          className={`inline-flex items-center gap-2 rounded-full border px-3 py-1 text-xs font-semibold tracking-wide ${styles.pill}`}
-        >
-          <span className={`h-2 w-2 rounded-full ${styles.dot}`} />
-          {styles.icon}
-          Data Confidence: {reliability.badgeLabel}
-        </span>
-
-        <span className="inline-flex items-center gap-1.5 rounded-full border border-slate-700/80 bg-slate-900/80 px-3 py-1 text-xs text-slate-300">
-          <Database className="h-3.5 w-3.5 text-sky-400" />
-          Source: {sourceLabel}
-        </span>
-
-        <span className="text-xs text-slate-400">
-          Sensor Age: <strong className="text-slate-200">{reliability.readingAgeMinutes}m</strong>
-          {' · '}
-          AQ {reliability.checks.aqAgeMinutes ?? '—'}m / Weather {reliability.checks.weatherAgeMinutes ?? '—'}m
-        </span>
-      </div>
-
-      {reliability.stalenessWarning && (
-        <div
-          role="alert"
-          className={`flex items-start gap-3 rounded-xl border px-4 py-3 text-sm ${
-            reliability.confidence === 'STALE_FALLBACK'
-              ? 'border-rose-500/40 bg-rose-950/40 text-rose-200'
-              : 'border-amber-500/40 bg-amber-950/40 text-amber-200'
-          }`}
-        >
-          <AlertTriangle className="mt-0.5 h-5 w-5 shrink-0" />
-          <div>
-            <p className="font-semibold">
-              {reliability.fallbackUsed
-                ? 'Staleness Guard Activated — Serving Last Verified Snapshot'
-                : 'Telemetry Freshness Notice'}
-            </p>
-            <p className="mt-0.5 text-xs leading-relaxed opacity-90">
-              {reliability.stalenessWarning}
-            </p>
-          </div>
-        </div>
-      )}
+    <div
+      role="alert"
+      className="flex items-center gap-2 rounded-lg border border-[#FDE68A] bg-[#FEF3C7] px-3.5 py-2 text-xs text-[#B45309]"
+    >
+      <AlertTriangle className="h-3.5 w-3.5 shrink-0" />
+      <p className="leading-snug">
+        Upstream air-quality data is delayed or unavailable. Showing the last
+        verified reading from{' '}
+        <span className="font-semibold tabular-nums">{timestampLabel}</span>{' '}
+        while monitoring continues.
+      </p>
     </div>
   );
 }
