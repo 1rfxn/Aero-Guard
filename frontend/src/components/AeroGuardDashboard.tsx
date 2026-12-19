@@ -374,8 +374,8 @@ export function AeroGuardDashboard() {
             role="alert"
             className="mb-5 rounded-lg border border-[#FECACA] bg-[#FEE2E2] px-4 py-3 text-xs text-[#B91C1C]"
           >
-            <strong>Connection Notice:</strong> {error}. Ensure the backend API is
-            running.
+            <strong>Telemetry Notice:</strong> {error}. Please check your network
+            connection or click Refresh.
           </div>
         )}
 

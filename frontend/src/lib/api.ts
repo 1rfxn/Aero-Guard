@@ -10,10 +10,18 @@ import {
   SimulateSpikeResponse,
   VulnerabilityProfileId,
 } from '@/types/aeroguard';
+import {
+  fetchDashboardDirectFromOpenMeteo,
+  PRESET_PROFILES,
+} from './openMeteoClient';
 
 const API_BASE = (
-  process.env.NEXT_PUBLIC_API_BASE_URL ?? 'http://localhost:4000'
-).replace(/\/$/, '');
+  process.env.NEXT_PUBLIC_API_URL ||
+  process.env.NEXT_PUBLIC_API_BASE_URL ||
+  ''
+)
+  .trim()
+  .replace(/\/$/, '');
 
 export const AWS_ALERT_URL =
   process.env.NEXT_PUBLIC_AWS_ALERT_URL ||
@@ -51,6 +59,10 @@ export async function postAwsAlert(
 }
 
 async function requestJson<T>(path: string, init?: RequestInit): Promise<T> {
+  if (!API_BASE) {
+    throw new Error('Backend API URL is not configured');
+  }
+
   const res = await fetch(`${API_BASE}${path}`, {
     ...init,
     headers: {
@@ -67,12 +79,20 @@ async function requestJson<T>(path: string, init?: RequestInit): Promise<T> {
   return data;
 }
 
-export function fetchMeta(): Promise<{
+export async function fetchMeta(): Promise<{
   status: string;
   storageMode: string;
   cities: CityConfig[];
   profiles: ProfileThresholds[];
 }> {
+  if (!API_BASE) {
+    return {
+      status: 'ok',
+      storageMode: 'open-meteo-direct',
+      cities: [],
+      profiles: Object.values(PRESET_PROFILES),
+    };
+  }
   return requestJson('/api/meta');
 }
 
@@ -98,11 +118,15 @@ export async function searchCities(
   return data.results ?? [];
 }
 
-export function fetchDashboard(
+export async function fetchDashboard(
   city: CityConfig,
   profile: VulnerabilityProfileId,
   simulateStale = false
 ): Promise<DashboardResponse> {
+  if (!API_BASE) {
+    return fetchDashboardDirectFromOpenMeteo(city, profile, simulateStale);
+  }
+
   const params = new URLSearchParams({
     city: city.id,
     cityName: city.name,
@@ -116,13 +140,21 @@ export function fetchDashboard(
   if (simulateStale) {
     params.set('simulate', 'stale');
   }
-  return requestJson(`/api/dashboard?${params.toString()}`);
+
+  try {
+    return await requestJson(`/api/dashboard?${params.toString()}`);
+  } catch {
+    return fetchDashboardDirectFromOpenMeteo(city, profile, simulateStale);
+  }
 }
 
-export function fetchAlertsOverview(city?: string): Promise<{
+export async function fetchAlertsOverview(city?: string): Promise<{
   subscriptions: AlertSubscription[];
   logs: AlertLogEntry[];
 }> {
+  if (!API_BASE) {
+    return { subscriptions: [], logs: [] };
+  }
   const q = city ? `?city=${encodeURIComponent(city)}` : '';
   return requestJson(`/api/alerts/subscriptions${q}`);
 }
