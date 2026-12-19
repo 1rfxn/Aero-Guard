@@ -2,34 +2,46 @@
 
 import { useEffect, useState } from 'react';
 import {
+  AlertCircle,
   Bell,
   CheckCircle2,
   FlaskConical,
+  Loader2,
   Mail,
-  MessageSquare,
   Trash2,
 } from 'lucide-react';
+import { postAwsAlert } from '@/lib/api';
 import {
   AlertLogEntry,
   AlertSubscription,
+  AwsAlertResponse,
   CityConfig,
   ProfileThresholds,
-  SimulateSpikeResponse,
   VulnerabilityProfileId,
 } from '@/types/aeroguard';
-import { createSubscription, deleteSubscription } from '@/lib/api';
 
 interface AlertsPanelProps {
   cities: CityConfig[];
   profiles: ProfileThresholds[];
   selectedCity: CityConfig;
   selectedProfileId: VulnerabilityProfileId;
+  userEmail: string;
+  onUserEmailChange: (email: string) => void;
   subscriptions: AlertSubscription[];
   alertLogs: AlertLogEntry[];
-  lastSpikeTrace: SimulateSpikeResponse | null;
+  onSubscriptionCreated: (
+    subscription: AlertSubscription,
+    awsRes: AwsAlertResponse
+  ) => void;
+  onRemoveLocalSubscription: (id: string) => void;
+  demoFeedback: {
+    status: 'idle' | 'success' | 'error';
+    recordId?: string;
+    message?: string;
+    cityName?: string;
+  };
   simulatingSpike: boolean;
   onSimulateSpike: () => Promise<void>;
-  onRefreshAlerts: () => Promise<void>;
 }
 
 export function AlertsPanel({
@@ -37,19 +49,20 @@ export function AlertsPanel({
   profiles,
   selectedCity,
   selectedProfileId,
+  userEmail,
+  onUserEmailChange,
   subscriptions,
   alertLogs,
-  lastSpikeTrace,
+  onSubscriptionCreated,
+  onRemoveLocalSubscription,
+  demoFeedback,
   simulatingSpike,
   onSimulateSpike,
-  onRefreshAlerts,
 }: AlertsPanelProps) {
   const [cityId, setCityId] = useState(selectedCity.id);
   const [profile, setProfile] = useState<VulnerabilityProfileId>(selectedProfileId);
   const [pm25Threshold, setPm25Threshold] = useState(60);
   const [coldWaveTempC, setColdWaveTempC] = useState(10);
-  const [channel, setChannel] = useState<'email' | 'sms'>('email');
-  const [target, setTarget] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [feedback, setFeedback] = useState<{
     type: 'success' | 'error';
@@ -72,10 +85,29 @@ export function AlertsPanel({
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
+    const trimmedEmail = userEmail.trim();
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(trimmedEmail)) {
+      setFeedback({
+        type: 'error',
+        text: 'Please enter a valid email address.',
+      });
+      return;
+    }
+
     setSubmitting(true);
     setFeedback(null);
     try {
-      const res = await createSubscription({
+      const awsRes = await postAwsAlert({
+        cityName: chosenCity.name,
+        profile,
+        pm25: pm25Threshold,
+        email: trimmedEmail,
+        type: 'ALERT_SUBSCRIPTION',
+      });
+
+      const recordId = awsRes.id ?? `sub-${Date.now().toString(36)}`;
+      const newSub: AlertSubscription = {
+        subscriptionId: recordId,
         cityId: chosenCity.id,
         cityName: chosenCity.name,
         region: chosenCity.region,
@@ -85,34 +117,27 @@ export function AlertsPanel({
         profile,
         pm25Threshold,
         coldWaveTempC,
-        channel,
-        target,
-      });
-      setTarget('');
+        channel: 'email',
+        target: trimmedEmail,
+        enabled: true,
+        createdAtIso: new Date().toISOString(),
+      };
+
+      onSubscriptionCreated(newSub, awsRes);
       setFeedback({
         type: 'success',
-        text: `Alert rule saved (${res.subscription.subscriptionId}) · ${res.snsRegistration.mode}.`,
+        text: `Alert logged (ID: ${recordId}) · SNS notification sent`,
       });
-      await onRefreshAlerts();
     } catch (err) {
       setFeedback({
         type: 'error',
-        text: err instanceof Error ? err.message : 'Failed to create subscription.',
+        text:
+          err instanceof Error
+            ? err.message
+            : 'Failed to save alert subscription to AWS.',
       });
     } finally {
       setSubmitting(false);
-    }
-  }
-
-  async function handleDelete(id: string) {
-    try {
-      await deleteSubscription(id);
-      await onRefreshAlerts();
-    } catch (err) {
-      setFeedback({
-        type: 'error',
-        text: err instanceof Error ? err.message : 'Failed to remove subscription.',
-      });
     }
   }
 
@@ -200,56 +225,45 @@ export function AlertsPanel({
             </div>
           </div>
 
-          <div className="grid grid-cols-3 gap-2.5">
-            <div>
-              <label className="mb-1 block text-xs font-medium text-[#475569]">
-                Channel
-              </label>
-              <select
-                value={channel}
-                onChange={(e) => setChannel(e.target.value as 'email' | 'sms')}
-                className="w-full rounded-lg border border-[#E2E8F0] bg-white px-2.5 py-1.5 text-sm text-[#0F172A] focus:border-[#0F4C81] focus:outline-none"
-              >
-                <option value="email">Email</option>
-                <option value="sms">SMS</option>
-              </select>
-            </div>
-
-            <div className="col-span-2">
-              <label className="mb-1 block text-xs font-medium text-[#475569]">
-                {channel === 'email' ? 'Email Address' : 'Phone (E.164)'}
-              </label>
-              <input
-                type={channel === 'email' ? 'email' : 'tel'}
-                required
-                placeholder={
-                  channel === 'email' ? 'name@example.com' : '+919876543210'
-                }
-                value={target}
-                onChange={(e) => setTarget(e.target.value)}
-                className="w-full rounded-lg border border-[#E2E8F0] bg-white px-2.5 py-1.5 text-sm text-[#0F172A] placeholder:text-[#64748B] focus:border-[#0F4C81] focus:outline-none"
-              />
-            </div>
+          <div>
+            <label className="mb-1 block text-xs font-medium text-[#475569]">
+              Email Address
+            </label>
+            <input
+              type="email"
+              required
+              placeholder="name@example.com"
+              value={userEmail}
+              onChange={(e) => onUserEmailChange(e.target.value)}
+              className="w-full rounded-lg border border-[#E2E8F0] bg-white px-2.5 py-1.5 text-sm text-[#0F172A] placeholder:text-[#64748B] focus:border-[#0F4C81] focus:outline-none"
+            />
           </div>
 
           <button
             type="submit"
             disabled={submitting}
-            className="w-full rounded-lg bg-[#0F4C81] px-4 py-2 text-sm font-medium text-white transition hover:bg-[#1E293B] disabled:opacity-50"
+            className="inline-flex w-full items-center justify-center gap-2 rounded-lg bg-[#0F4C81] px-4 py-2 text-sm font-medium text-white transition hover:bg-[#1E293B] disabled:opacity-60"
           >
-            {submitting ? 'Saving Alert Rule...' : 'Enable Threshold Alert'}
+            {submitting && <Loader2 className="h-4 w-4 animate-spin" />}
+            {submitting ? 'Sending to AWS...' : 'Enable Threshold Alert'}
           </button>
 
           {feedback && (
-            <p
-              className={`rounded-lg border px-3 py-2 text-xs ${
+            <div
+              role="status"
+              className={`flex items-start gap-2 rounded-lg border px-3 py-2 text-xs ${
                 feedback.type === 'success'
                   ? 'border-[#BBF7D0] bg-[#DCFCE7] text-[#15803D]'
                   : 'border-[#FECACA] bg-[#FEE2E2] text-[#B91C1C]'
               }`}
             >
-              {feedback.text}
-            </p>
+              {feedback.type === 'success' ? (
+                <CheckCircle2 className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+              ) : (
+                <AlertCircle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+              )}
+              <span className="tabular-nums">{feedback.text}</span>
+            </div>
           )}
         </form>
       </div>
@@ -272,27 +286,20 @@ export function AlertsPanel({
               >
                 <div className="min-w-0">
                   <div className="flex items-center gap-1.5 text-xs font-medium text-[#0F172A]">
-                    {sub.channel === 'email' ? (
-                      <Mail className="h-3.5 w-3.5 shrink-0 text-[#0F4C81]" />
-                    ) : (
-                      <MessageSquare className="h-3.5 w-3.5 shrink-0 text-[#0F4C81]" />
-                    )}
+                    <Mail className="h-3.5 w-3.5 shrink-0 text-[#0F4C81]" />
                     <span className="truncate">{sub.target}</span>
                     <span className="shrink-0 rounded border border-[#E2E8F0] bg-white px-1.5 py-0.5 text-[10px] font-medium text-[#475569]">
                       {sub.cityName}
                     </span>
                   </div>
                   <p className="mt-0.5 text-[11px] tabular-nums text-[#64748B]">
-                    PM2.5 ≥ {sub.pm25Threshold} µg/m³ · Temp ≤ {sub.coldWaveTempC}°C
-                    {Number.isFinite(sub.latitude) && Number.isFinite(sub.longitude)
-                      ? ` · (${sub.latitude.toFixed(2)}, ${sub.longitude.toFixed(2)})`
-                      : ''}
+                    PM2.5 ≥ {sub.pm25Threshold} µg/m³ · ID: {sub.subscriptionId}
                   </p>
                 </div>
 
                 <button
                   type="button"
-                  onClick={() => handleDelete(sub.subscriptionId)}
+                  onClick={() => onRemoveLocalSubscription(sub.subscriptionId)}
                   aria-label={`Remove subscription ${sub.subscriptionId}`}
                   className="rounded p-1 text-[#64748B] transition hover:bg-white hover:text-[#B91C1C]"
                 >
@@ -310,9 +317,7 @@ export function AlertsPanel({
           Alert Dispatch Log ({alertLogs.length})
         </h4>
         {alertLogs.length === 0 ? (
-          <p className="mt-2 text-xs text-[#64748B]">
-            No alerts dispatched yet.
-          </p>
+          <p className="mt-2 text-xs text-[#64748B]">No alerts dispatched yet.</p>
         ) : (
           <div className="mt-2.5 max-h-40 space-y-2 overflow-y-auto pr-0.5">
             {alertLogs.map((log) => (
@@ -330,11 +335,11 @@ export function AlertsPanel({
                     )}
                   </div>
                   <span className="shrink-0 font-mono text-[10px] text-[#64748B]">
-                    {log.deliveryMode} · {log.snsMessageId}
+                    {log.alertId}
                   </span>
                 </div>
                 <p className="mt-0.5 text-[11px] tabular-nums text-[#475569]">
-                  PM2.5 {log.pm25} µg/m³ · {log.temperatureC}°C ·{' '}
+                  PM2.5 {log.pm25} µg/m³ ·{' '}
                   {new Date(log.triggeredAtIso).toLocaleTimeString([], {
                     hour: '2-digit',
                     minute: '2-digit',
@@ -355,36 +360,49 @@ export function AlertsPanel({
           </div>
         </div>
         <p className="mt-1 text-xs text-[#475569]">
-          Trigger a test smog spike through API Gateway, Lambda, DynamoDB, and SNS.
+          Trigger a test smog spike (PM2.5: 245 µg/m³) via AWS API Gateway,
+          Lambda, DynamoDB, and SNS.
         </p>
 
         <button
           type="button"
           onClick={onSimulateSpike}
           disabled={simulatingSpike}
-          className="mt-3 w-full rounded-lg border border-[#CBD5E1] bg-white px-3 py-2 text-xs font-semibold text-[#1E293B] transition hover:border-[#94A3B8] hover:bg-[#F1F5F9] disabled:opacity-50"
+          className="mt-3 inline-flex w-full items-center justify-center gap-2 rounded-lg border border-[#CBD5E1] bg-white px-3 py-2 text-xs font-semibold text-[#1E293B] transition hover:border-[#94A3B8] hover:bg-[#F1F5F9] disabled:opacity-60"
         >
-          {simulatingSpike ? 'Running Spike Trace...' : 'Simulate Smog Spike (Demo)'}
+          {simulatingSpike && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
+          {simulatingSpike ? 'Sending Spike to AWS...' : 'Simulate Smog Spike (Demo)'}
         </button>
 
-        {lastSpikeTrace && (
-          <div className="mt-3 rounded-lg border border-[#FECACA] bg-[#FEE2E2] p-3">
+        {demoFeedback.status === 'success' && (
+          <div
+            role="status"
+            className="mt-3 rounded-lg border border-[#BBF7D0] bg-[#DCFCE7] p-3"
+          >
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <span className="inline-flex items-center rounded border border-[#FECACA] bg-white px-2 py-0.5 text-[10px] font-bold tracking-wide text-[#B91C1C]">
+              <span className="inline-flex items-center rounded border border-[#FECACA] bg-[#FEE2E2] px-2 py-0.5 text-[10px] font-bold tracking-wide text-[#B91C1C]">
                 TEST EVENT · Synthetic Spike
               </span>
-              <span className="font-mono text-[10px] text-[#B91C1C]">
-                {lastSpikeTrace.alertLog.snsMessageId}
+              <span className="text-[11px] font-medium text-[#15803D]">
+                {demoFeedback.cityName}
               </span>
             </div>
-            <ul className="mt-2 space-y-1 text-[11px] text-[#0F172A]">
-              {lastSpikeTrace.pipelineTrace.map((step) => (
-                <li key={step} className="flex items-start gap-1.5">
-                  <CheckCircle2 className="mt-0.5 h-3 w-3 shrink-0 text-[#15803D]" />
-                  <span>{step}</span>
-                </li>
-              ))}
-            </ul>
+            <p className="mt-2 flex items-start gap-1.5 text-xs font-medium tabular-nums text-[#15803D]">
+              <CheckCircle2 className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+              <span>
+                Alert logged (ID: {demoFeedback.recordId}) · SNS notification sent
+              </span>
+            </p>
+          </div>
+        )}
+
+        {demoFeedback.status === 'error' && (
+          <div
+            role="alert"
+            className="mt-3 flex items-start gap-2 rounded-lg border border-[#FECACA] bg-[#FEE2E2] p-3 text-xs text-[#B91C1C]"
+          >
+            <AlertCircle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+            <span>{demoFeedback.message}</span>
           </div>
         )}
       </div>

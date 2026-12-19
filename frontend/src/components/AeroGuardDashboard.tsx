@@ -6,15 +6,15 @@ import {
   fetchAlertsOverview,
   fetchDashboard,
   fetchMeta,
-  triggerSimulateSpike,
+  postAwsAlert,
 } from '@/lib/api';
 import {
   AlertLogEntry,
   AlertSubscription,
+  AwsAlertResponse,
   CityConfig,
   DashboardResponse,
   ProfileThresholds,
-  SimulateSpikeResponse,
   VulnerabilityProfileId,
 } from '@/types/aeroguard';
 import { AlertsPanel } from './AlertsPanel';
@@ -122,12 +122,18 @@ export function AeroGuardDashboard() {
   const [simulateStale, setSimulateStale] = useState<boolean>(false);
   const [geoError, setGeoError] = useState<string | null>(null);
 
+  const [userEmail, setUserEmail] = useState<string>('');
   const [dashboard, setDashboard] = useState<DashboardResponse | null>(null);
   const [subscriptions, setSubscriptions] = useState<AlertSubscription[]>([]);
   const [alertLogs, setAlertLogs] = useState<AlertLogEntry[]>([]);
-  const [lastSpikeTrace, setLastSpikeTrace] = useState<SimulateSpikeResponse | null>(
-    null
-  );
+
+  const [syntheticSpikeActive, setSyntheticSpikeActive] = useState<boolean>(false);
+  const [demoFeedback, setDemoFeedback] = useState<{
+    status: 'idle' | 'success' | 'error';
+    recordId?: string;
+    message?: string;
+    cityName?: string;
+  }>({ status: 'idle' });
 
   const [loading, setLoading] = useState<boolean>(true);
   const [simulatingSpike, setSimulatingSpike] = useState<boolean>(false);
@@ -139,7 +145,7 @@ export function AeroGuardDashboard() {
       setSubscriptions(res.subscriptions);
       setAlertLogs(res.logs);
     } catch {
-      // Handled by main dashboard error banner if backend is unreachable
+      // Optional local backend history; live AWS POST works independently
     }
   }, []);
 
@@ -179,25 +185,64 @@ export function AeroGuardDashboard() {
     loadDashboard(selectedCity, selectedProfile, simulateStale);
   }, [selectedCity, selectedProfile, simulateStale, loadDashboard]);
 
+  function handleSubscriptionCreated(
+    subscription: AlertSubscription,
+    _awsRes: AwsAlertResponse
+  ) {
+    setSubscriptions((prev) => [
+      subscription,
+      ...prev.filter((s) => s.subscriptionId !== subscription.subscriptionId),
+    ]);
+  }
+
+  function handleRemoveLocalSubscription(id: string) {
+    setSubscriptions((prev) => prev.filter((s) => s.subscriptionId !== id));
+  }
+
   async function handleSimulateSpike() {
     setSimulatingSpike(true);
-    setError(null);
+    setDemoFeedback({ status: 'idle' });
     try {
-      const res = await triggerSimulateSpike({
+      const awsRes = await postAwsAlert({
+        cityName: selectedCity.name,
+        profile: selectedProfile,
+        pm25: 245,
+        email: userEmail.trim() || '',
+        type: 'DEMO_SPIKE',
+      });
+
+      const recordId = awsRes.id ?? `alert-${Date.now().toString(36)}`;
+      setSyntheticSpikeActive(true);
+      setDemoFeedback({
+        status: 'success',
+        recordId,
+        cityName: selectedCity.name,
+      });
+
+      const newLog: AlertLogEntry = {
+        alertId: recordId,
         cityId: selectedCity.id,
         cityName: selectedCity.name,
-        region: selectedCity.region,
-        latitude: selectedCity.latitude,
-        longitude: selectedCity.longitude,
-        timezone: selectedCity.timezone,
         profile: selectedProfile,
-      });
-      setLastSpikeTrace(res);
-      await loadAlerts();
+        severity: 'SIMULATED_DEMO',
+        pm25: 245,
+        temperatureC: dashboard?.conditions.temperatureC ?? 8.5,
+        subject: `TEST EVENT · Synthetic Spike (${selectedCity.name})`,
+        message: awsRes.message ?? 'Synthetic smog spike dispatched via AWS SNS',
+        snsMessageId: awsRes.snsMessageId ?? recordId,
+        deliveryMode: 'aws-sns',
+        recipientCount: 1,
+        triggeredAtIso: new Date().toISOString(),
+      };
+      setAlertLogs((prev) => [newLog, ...prev]);
     } catch (err) {
-      setError(
-        err instanceof Error ? err.message : 'Failed to trigger spike simulation.'
-      );
+      setDemoFeedback({
+        status: 'error',
+        message:
+          err instanceof Error
+            ? err.message
+            : 'Failed to dispatch synthetic spike to AWS.',
+      });
     } finally {
       setSimulatingSpike(false);
     }
@@ -211,12 +256,12 @@ export function AeroGuardDashboard() {
       <header className="border-b border-[#E2E8F0] bg-white">
         <div className="mx-auto flex max-w-7xl flex-col gap-3 px-4 py-3.5 sm:px-6 lg:flex-row lg:items-center lg:justify-between lg:px-8">
           {/* Left: Clean Brand Wordmark */}
-          <div className="flex items-center gap-2.5 shrink-0">
+          <div className="flex shrink-0 items-center gap-2.5">
             <div className="flex h-8 w-8 items-center justify-center rounded-lg border border-[#E2E8F0] bg-[#F8FAFC]">
               <Shield className="h-4 w-4 text-[#0F4C81]" />
             </div>
             <div>
-              <h1 className="text-base font-semibold tracking-tight text-[#0F172A] leading-tight">
+              <h1 className="text-base font-semibold leading-tight tracking-tight text-[#0F172A]">
                 AeroGuard
               </h1>
               <p className="text-xs text-[#64748B]">
@@ -282,7 +327,7 @@ export function AeroGuardDashboard() {
               );
             })}
             {!isPresetActive && (
-              <span className="rounded-md border border-[#0F4C81] bg-[#0F4C81] px-2.5 py-1 text-xs font-medium text-white tabular-nums">
+              <span className="rounded-md border border-[#0F4C81] bg-[#0F4C81] px-2.5 py-1 text-xs font-medium tabular-nums text-white">
                 {selectedCity.name} ({selectedCity.latitude.toFixed(2)}°,{' '}
                 {selectedCity.longitude.toFixed(2)}°)
               </span>
@@ -367,8 +412,8 @@ export function AeroGuardDashboard() {
                       loadDashboard(selectedCity, selectedProfile, false);
                     }
                   }}
-                  lastSpikeTrace={lastSpikeTrace}
-                  onDismissSpikeTrace={() => setLastSpikeTrace(null)}
+                  syntheticSpikeActive={syntheticSpikeActive}
+                  onDismissSpikeTrace={() => setSyntheticSpikeActive(false)}
                 />
 
                 <MetricsGrid
@@ -390,12 +435,15 @@ export function AeroGuardDashboard() {
                   profiles={profiles}
                   selectedCity={selectedCity}
                   selectedProfileId={selectedProfile}
+                  userEmail={userEmail}
+                  onUserEmailChange={setUserEmail}
                   subscriptions={subscriptions}
                   alertLogs={alertLogs}
-                  lastSpikeTrace={lastSpikeTrace}
+                  onSubscriptionCreated={handleSubscriptionCreated}
+                  onRemoveLocalSubscription={handleRemoveLocalSubscription}
+                  demoFeedback={demoFeedback}
                   simulatingSpike={simulatingSpike}
                   onSimulateSpike={handleSimulateSpike}
-                  onRefreshAlerts={loadAlerts}
                 />
               </div>
             </main>

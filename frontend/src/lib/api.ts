@@ -1,6 +1,8 @@
 import {
   AlertLogEntry,
   AlertSubscription,
+  AwsAlertPayload,
+  AwsAlertResponse,
   CityConfig,
   DashboardResponse,
   GeocodingResult,
@@ -12,6 +14,41 @@ import {
 const API_BASE = (
   process.env.NEXT_PUBLIC_API_BASE_URL ?? 'http://localhost:4000'
 ).replace(/\/$/, '');
+
+export const AWS_ALERT_URL =
+  process.env.NEXT_PUBLIC_AWS_ALERT_URL ||
+  'https://z7j62uyz4i.execute-api.ap-south-1.amazonaws.com/alert';
+
+export async function postAwsAlert(
+  payload: AwsAlertPayload
+): Promise<AwsAlertResponse> {
+  const res = await fetch(AWS_ALERT_URL, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify(payload),
+    cache: 'no-store',
+  });
+
+  let data: AwsAlertResponse;
+  try {
+    data = (await res.json()) as AwsAlertResponse;
+  } catch {
+    if (!res.ok) {
+      throw new Error(`AWS alert request failed (${res.status})`);
+    }
+    throw new Error('Invalid JSON response from AWS alert endpoint.');
+  }
+
+  if (!res.ok || data.ok !== true) {
+    throw new Error(
+      data.error || data.message || `AWS alert request failed (${res.status})`
+    );
+  }
+
+  return data;
+}
 
 async function requestJson<T>(path: string, init?: RequestInit): Promise<T> {
   const res = await fetch(`${API_BASE}${path}`, {

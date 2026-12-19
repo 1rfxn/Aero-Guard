@@ -4,7 +4,6 @@ import { AlertOctagon, AlertTriangle, Clock, ShieldCheck, X } from 'lucide-react
 import {
   ReliabilityMetadata,
   RiskAssessment,
-  SimulateSpikeResponse,
 } from '@/types/aeroguard';
 import { ConfidenceBadge } from './ConfidenceBadge';
 
@@ -16,7 +15,7 @@ interface VerdictBannerProps {
   region: string;
   refreshing: boolean;
   onRefresh: () => void;
-  lastSpikeTrace: SimulateSpikeResponse | null;
+  syntheticSpikeActive: boolean;
   onDismissSpikeTrace?: () => void;
 }
 
@@ -28,7 +27,7 @@ export function VerdictBanner({
   region,
   refreshing,
   onRefresh,
-  lastSpikeTrace,
+  syntheticSpikeActive,
   onDismissSpikeTrace,
 }: VerdictBannerProps) {
   const verdictStyle = {
@@ -76,7 +75,7 @@ export function VerdictBanner({
               onRefresh={onRefresh}
             />
 
-            {lastSpikeTrace && (
+            {syntheticSpikeActive && (
               <span className="inline-flex items-center gap-1 rounded-md border border-[#FECACA] bg-[#FEE2E2] px-2 py-1 text-[11px] font-semibold tracking-wide text-[#B91C1C]">
                 TEST EVENT · Synthetic Spike
                 {onDismissSpikeTrace && (

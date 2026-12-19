@@ -170,3 +170,22 @@ export interface SimulateSpikeResponse {
   alertLog: AlertLogEntry;
   pipelineTrace: string[];
 }
+
+export type AwsAlertRequestType = 'ALERT_SUBSCRIPTION' | 'DEMO_SPIKE';
+
+export interface AwsAlertPayload {
+  cityName: string;
+  profile: VulnerabilityProfileId;
+  pm25: number;
+  email: string;
+  type: AwsAlertRequestType;
+}
+
+export interface AwsAlertResponse {
+  ok: boolean;
+  id?: string;
+  message?: string;
+  snsMessageId?: string;
+  error?: string;
+  [key: string]: unknown;
+}
