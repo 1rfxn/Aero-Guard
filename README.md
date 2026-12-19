@@ -41,6 +41,15 @@ flowchart LR
     L_MON -->|Publish Spike/Cold-Wave Alert| SNS
     SNS -->|Email / SMS| R["Vulnerable User / Caregiver"]
 ```
+## Live AWS Deployment (`ap-south-1` Mumbai)
+
+- **Live Frontend (Vercel):** `https://your-vercel-url.vercel.app`
+- **Demo Video (YouTube):** `https://youtu.be/your-video-id`
+- **API Gateway Endpoint:** `POST https://z7j62uyz4i.execute-api.ap-south-1.amazonaws.com/alert`
+- **Lambda Function:** `AeroGuardHandler` (handles API Gateway alert/demo events + autonomous EventBridge 6-city Open-Meteo scans)
+- **DynamoDB Table:** `AeroGuardAlerts` (partition key: `id`)
+- **SNS Topic:** `AeroGuardSmogAlerts` (real-time email alerts when PM2.5 ≥ 100 µg/m³)
+- **EventBridge Schedule:** `AeroGuardPeriodicCheck` (`rate(30 minutes)` checking Delhi, Mumbai, Bengaluru, Chennai, Kolkata, and Hyderabad)
 
 ---
 
@@ -123,4 +132,4 @@ See [infrastructure/DEPLOYMENT.md](infrastructure/DEPLOYMENT.md) for both **AWS 
 
 ## AI Tool Disclosure
 
-This project was architected and implemented with AI-assisted coding support (Antigravity / Gemini coding assistant) for TypeScript scaffolding, AWS SAM infrastructure definition, Next.js UI components, and unit tests. All architectural choices, threshold rules, Staleness Guard logic, and deployment configurations were reviewed and verified locally.
+Developed with AI-assisted coding support (Google Antigravity IDE / Gemini) for scaffolding, UI components, and tests. All AWS infrastructure (`ap-south-1`), architecture decisions, Staleness Guard logic, and end-to-end verification were implemented and tested directly.
